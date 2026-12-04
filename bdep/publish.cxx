@@ -117,20 +117,13 @@ namespace bdep
     if (o.simulate_specified ())
       validate_utf8_graphic (o.simulate (), "--simulate option value");
 
-    // Collect package information (version, project, section, archive
-    // path/checksum, and manifest).
-    //
-    // @@ It would have been nice to publish them in the dependency order.
-    //    Perhaps we need something like bpkg-pkg-order (also would be needed
-    //    in init --clone).
+    // Collect the common (version, project, and section) and package-specific
+    // (archive paths/checksums and package manifests) information.
     //
     struct package
     {
       package_name     name;
       dir_path         dist_dir;
-      string           version;
-      package_name     project;
-      string           section; // alpha|beta|stable (or --section)
 
       bdep::path       archive;
       string           checksum;
@@ -138,6 +131,10 @@ namespace bdep
       package_manifest manifest;
     };
     vector<package> pkgs;
+
+    string       version;
+    package_name project;
+    string       section; // alpha|beta|stable (or --section)
 
     // If the project is under recognized VCS, it feels right to fail if it is
     // uncommitted to decrease chances of publishing package modifications
@@ -160,111 +157,146 @@ namespace bdep
           info << "use --force=uncommitted to publish anyway";
     }
 
+    // The common submission project, version, and section are all determined
+    // on the first iteration. On the subsequent iterations we just verify
+    // that all the packages have the same version and belong to the same
+    // project.
+    //
     for (size_t i (0); i != pkg_locs.size (); ++i)
     {
-      package_location& pl (pkg_locs[i]);
-
-      package_name     n (move (pl.name));
-      package_name     p (pl.project ? move (*pl.project) : n);
-      dir_path         d (move (dist_dirs[i]));
-
-      // If the package has the standard version, then use it to deduce the
-      // section, unless it is specified explicitly. Otherwise, there is no
-      // way to deduce it and thus it needs to be specified explicitly.
+      // Wouldn't be here otherwise.
       //
-      string s; // Section.
+      assert (i == 0 ||
+              (!version.empty () && !project.empty () && !section.empty ()));
+
+      dir_path d (move (dist_dirs[i]));
+
+      package_location& pl (pkg_locs[i]);
+      package_name n (move (pl.name));
+
+      // If this is the first package (project is empty), determine the common
+      // project. Otherwise, verify that the package project is the same.
+      //
+      {
+        package_name p (pl.project ? move (*pl.project) : n);
+
+        if (project.empty ())
+          project = move (p);
+        else
+          assert (project == p); // Should have been verified by the caller.
+      }
+
+      // If this is the first package, determine the common version and
+      // section. Otherwise, verify that the package version is the same.
+      //
       package_info pi (package_b_info (o, d, b_info_flags::none));
 
-      if (!pi.version.empty ()) // Does the package use the standard version?
+      if (version.empty ())
       {
-        const standard_version& v (pi.version);
+        // If the package has the standard version, then use it to deduce the
+        // section, unless it is specified explicitly. Otherwise, there is no
+        // way to deduce it and thus it needs to be specified explicitly.
+        //
+        string s;
 
-        // Should we allow publishing snapshots and, if so, to which section?
-        // For example, is it correct to consider a "between betas" snapshot a
-        // beta version?
-        //
-        // Seems nothing wrong with submitting snapshots generally. We do this
-        // for staging most of the time. The below logic of choosing a default
-        // section requires no changes. Also, the submission service can
-        // probably have some policy of version acceptance, rejecting some
-        // version types for some sections. For example, rejecting pre-release
-        // for stable section and snapshots for any section.
-        //
-        // Note, however, that if the project is under an unrecognized VCS or
-        // the snapshot is uncommitted, then we make it non-forcible. Failed
-        // that, we might end up publishing distinct snapshots under the same
-        // temporary version. (To be more precise, we should have checked for
-        // the latest snapshot but that would require getting the original
-        // version from the package manifest, which feels too hairy for now).
-        //
-        bool non_forcible;
-        if (v.snapshot () &&
-            ((non_forcible = (!uncommitted || *uncommitted)) ||
-             o.force ().find ("snapshot") == o.force ().end ()))
+        if (!pi.version.empty ()) // Does the package use the standard version?
         {
-          diag_record dr (fail);
-          dr << "package " << n << " version " << v << " is a snapshot";
+          const standard_version& v (pi.version);
 
-          if (!non_forcible)
-            dr << info << "use --force=snapshot to publish anyway";
+          // Should we allow publishing snapshots and, if so, to which
+          // section?  For example, is it correct to consider a "between
+          // betas" snapshot a beta version?
+          //
+          // Seems nothing wrong with submitting snapshots generally. We do
+          // this for staging most of the time. The below logic of choosing a
+          // default section requires no changes. Also, the submission service
+          // can probably have some policy of version acceptance, rejecting
+          // some version types for some sections. For example, rejecting
+          // pre-release for stable section and snapshots for any section.
+          //
+          // Note, however, that if the project is under an unrecognized VCS
+          // or the snapshot is uncommitted, then we make it non-forcible.
+          // Failed that, we might end up publishing distinct snapshots under
+          // the same temporary version. (To be more precise, we should have
+          // checked for the latest snapshot but that would require getting
+          // the original version from the package manifest, which feels too
+          // hairy for now).
+          //
+          bool non_forcible;
+          if (v.snapshot () &&
+              ((non_forcible = (!uncommitted || *uncommitted)) ||
+               o.force ().find ("snapshot") == o.force ().end ()))
+          {
+            diag_record dr (fail);
+            dr << "package " << n << " version " << v << " is a snapshot";
+
+            if (!non_forcible)
+              dr << info << "use --force=snapshot to publish anyway";
+          }
+
+          if (o.section_specified ())
+            s = o.section ();
+          else if (v.alpha ())
+            s = "alpha";
+          else if (v.beta ())
+            s = "beta";
+          else
+          {
+            // Per semver we treat zero major versions as alpha.
+            //
+            // Note, however, that a package may not subscribe to the semver
+            // semantics while using the three-component version. Thus, for
+            // the zero major version, unless this is a pre-release, we
+            // confirm with the user if the alpha section is appropriate for
+            // the package.
+            //
+            if (v.major () == 0)
+            {
+              text << "package " << n << ' ' << v << " has 0 major version "
+                   << "component and should be published to alpha section if "
+                   << "this version is semver";
+
+              s = yn_prompt ("publish to alpha as opposed to stable [y/n]")
+                ? "alpha"
+                : "stable";
+            }
+            else
+              s = "stable";
+          }
         }
-
-        if (o.section_specified ())
-          s = o.section ();
-        else if (v.alpha ())
-          s = "alpha";
-        else if (v.beta ())
-          s = "beta";
         else
         {
-          // Per semver we treat zero major versions as alpha.
+          // Verify the package version.
           //
-          // Note, however, that a package may not subscribe to the semver
-          // semantics while using the three-component version. Thus, for the
-          // zero major version, unless this is a pre-release, we confirm with
-          // the user if the alpha section is appropriate for the package.
-          //
-          if (v.major () == 0)
+          try
           {
-            text << "package " << n << ' ' << v << " has 0 major version "
-                 << "component and should be published to alpha section if "
-                 << "this version is semver";
-
-            s = yn_prompt ("publish to alpha as opposed to stable [y/n]")
-              ? "alpha"
-              : "stable";
+            bpkg::version (pi.version_string);
           }
-          else
-            s = "stable";
-        }
-      }
-      else
-      {
-        // Verify the package version.
-        //
-        try
-        {
-          bpkg::version (pi.version_string);
-        }
-        catch (const invalid_argument& e)
-        {
-          fail << "invalid package " << n << " version '" << pi.version_string
-               << "': " << e;
+          catch (const invalid_argument& e)
+          {
+            fail << "invalid package " << n << " version '"
+                 << pi.version_string << "': " << e;
+          }
+
+          if (!o.section_specified ())
+            fail << "unable to deduce section for package " << n << " version "
+                 << pi.version_string <<
+              info << "use --section to specify it explicitly";
+
+          s = o.section ();
         }
 
-        if (!o.section_specified ())
-          fail << "unable to deduce section for package " << n << " version "
-               << pi.version_string <<
-            info << "use --section to specify it explicitly";
-
-        s = o.section ();
+        version = move (pi.version_string);
+        section = move (s);
       }
+      else if (pi.version_string != version)
+        fail << "different package versions" <<
+          info << "package " << pkg_locs[0].name << " version is " << version <<
+          info << "package " << n << " version is " << pi.version_string <<
+          info << "consider publishing them independently";
 
       pkgs.push_back (package {move (n),
                                move (d),
-                               move (pi.version_string),
-                               move (p),
-                               move (s),
                                path ()   /* archive */,
                                string () /* checksum */,
                                package_manifest ()});
@@ -272,28 +304,38 @@ namespace bdep
 
     // Print the plan and ask for confirmation.
     //
+    // Note that currently the control repository is the same for all
+    // packages, but this could change in the future (e.g., multi-project
+    // publishing).
+    //
     if (!o.yes ())
     {
       text << "publishing:" << '\n'
            << "  to:      " << repo << '\n'
            << "  as:      " << *author.name << " <" << *author.email << '>';
 
-      for (const package& p: pkgs)
+      if (pkgs.size () != 1)
       {
         diag_record dr (text);
+        dr <<                             '\n'
+           << "  project: " << project << '\n'
+           << "  version: " << version << '\n'
+           << "  section: " << section << '\n';
 
-        // If printing multiple packages, separate them with a blank line.
-        //
-        if (pkgs.size () > 1)
-          dr << '\n';
+        if (ctrl)
+          dr << "  control: " << *ctrl << '\n';
 
-        // Currently the control repository is the same for all packages, but
-        // this could change in the future (e.g., multi-project publishing).
-        //
-        dr << "  package: " << p.name    << '\n'
-           << "  version: " << p.version << '\n'
-           << "  project: " << p.project << '\n'
-           << "  section: " << p.section;
+        for (const package& p: pkgs)
+          dr << '\n'
+             << "  package: " << p.name;
+      }
+      else
+      {
+        diag_record dr (text);
+        dr << "  package: " << pkgs[0].name << '\n'
+           << "  version: " << version      << '\n'
+           << "  project: " << project      << '\n'
+           << "  section: " << section;
 
         if (ctrl)
           dr << '\n'
@@ -340,7 +382,7 @@ namespace bdep
       // This is the canonical package archive name that we expect dist to
       // produce.
       //
-      path a (dr / p.name.string () + '-' + p.version + ".tar.gz");
+      path a (dr / p.name.string () + '-' + version + ".tar.gz");
       path c (a + ".sha256");
 
       if (!exists (a))
@@ -746,27 +788,18 @@ namespace bdep
         //
         if (added)
         {
-          // Format the commit message.
+          // Format the commit message as follows:
           //
-          string m;
+          // Add <project> <version> publish authorization
+          //
+          // <checksum> - <package>
+          // ...
+          //
+          string m ("Add " + project.string () + ' ' + version +
+                    " publish authorization\n");
 
-          auto pkg_str = [] (const package& p)
-          {
-            return p.name.string () + '/' + p.version;
-          };
-
-          if (pkgs.size () == 1)
-            m = "Add " + pkg_str (pkgs[0]) + " publish authorization";
-          else
-          {
-            m = "Add publish authorizations\n";
-
-            for (const package& p: pkgs)
-            {
-              m += '\n';
-              m += pkg_str (p);
-            }
-          }
+          for (const package& p: pkgs)
+            m += '\n' + string (p.checksum, 0, 16) + " - " + p.name.string ();
 
           run_git (git_ver,
                    true /* system */,
@@ -841,32 +874,40 @@ namespace bdep
       worktree_remove ();
     }
 
-    // Submit each package.
+    // Submit all the packages at once.
     //
-    for (const package& p: pkgs)
+    // @@ TMP For compatibility with cppget.org, submit the packages to this
+    //        repository sequentially. Drop before 0.19.0 release.
+    //
+    if (!o.repository ().authority ||
+        o.repository ().authority->host.value != "cppget.org")
     {
-      // The path points into the temporary directory so let's omit the
-      // directory part.
-      //
-      if ((verb && !o.no_progress ()) || o.progress ())
-        text << "submitting " << p.archive.leaf ();
-
-      url u (o.repository ());
-      u.query = "submit";
-
       using namespace http_service;
 
-      parameters params ({{parameter::file, "archive",      p.archive.string ()},
-                          {parameter::text, "sha256sum",    p.checksum},
-                          {parameter::text, "section",      p.section},
+      parameters params ({{parameter::text, "section",      section},
                           {parameter::text, "author-name",  *author.name},
                           {parameter::text, "author-email", *author.email}});
+
+      for (const package& p: pkgs)
+      {
+        // The path points into the temporary directory so let's omit the
+        // directory part.
+        //
+        if ((verb && !o.no_progress ()) || o.progress ())
+          text << "submitting " << p.archive.leaf ();
+
+        params.push_back ({parameter::file, "archive",   p.archive.string ()});
+        params.push_back ({parameter::text, "sha256sum", p.checksum});
+      }
 
       if (ctrl)
         params.push_back ({parameter::text, "control", *ctrl});
 
       if (o.simulate_specified ())
         params.push_back ({parameter::text, "simulate", o.simulate ()});
+
+      url u (o.repository ());
+      u.query = "submit";
 
       // Disambiguates with odb::result.
       //
@@ -878,6 +919,46 @@ namespace bdep
       if (verb)
         text << r.message << '\n'
              << "reference: " << *r.reference;
+    }
+    else
+    {
+      using namespace http_service;
+
+      for (const package& p: pkgs)
+      {
+        parameters params ({
+            {parameter::text, "section",      section},
+            {parameter::text, "author-name",  *author.name},
+            {parameter::text, "author-email", *author.email},
+            {parameter::file, "archive",      p.archive.string ()},
+            {parameter::text, "sha256sum", p.checksum}});
+
+        // The path points into the temporary directory so let's omit the
+        // directory part.
+        //
+        if ((verb && !o.no_progress ()) || o.progress ())
+          text << "submitting " << p.archive.leaf ();
+
+        if (ctrl)
+          params.push_back ({parameter::text, "control", *ctrl});
+
+        if (o.simulate_specified ())
+          params.push_back ({parameter::text, "simulate", o.simulate ()});
+
+        url u (o.repository ());
+        u.query = "submit";
+
+        // Disambiguates with odb::result.
+        //
+        http_service::result r (post (o, u, params));
+
+        if (!r.reference)
+          fail << "no reference in response";
+
+        if (verb)
+          text << r.message << '\n'
+               << "reference: " << *r.reference;
+      }
     }
 
     return 0;
@@ -959,14 +1040,14 @@ namespace bdep
     package_locations& pkgs (pp.packages);
 
     // If we are submitting multiple packages, verify they are from the same
-    // project (or different projects are specified explicitly). While
-    // bdep-new automatically adds the project manifest value to each package
-    // it creates, people often cobble stuff up using copy and paste and
-    // naturally don't bother marking all the packages as belonging to the
-    // same project.
+    // project. While bdep-new automatically adds the project manifest value
+    // to each package it creates, people often cobble stuff up using copy and
+    // paste and naturally don't bother marking all the packages as belonging
+    // to the same project.
     //
-    // If we have the project specified explicitly, we assume the user knows
-    // what they are doing (this is a way to suppress this check).
+    // If the packages doesn't all belong to the same project, we will first
+    // try to issue more user-friendly diagnostics for some common user
+    // mistakes and fallback to the generic diagnostics afterwards.
     //
     if (pkgs.size () > 1)
     {
@@ -1064,8 +1145,47 @@ namespace bdep
         }
       }
 
+      // If we didn't fail already for some common user mistake, let's verify
+      // that all the packages belong to the same project, regardless whether
+      // this is explicit or not.
+      //
+      if (dr.empty ())
+      {
+        const package_location& first (pkgs[0]);
+
+        const package_name& project (first.project
+                                     ? *first.project
+                                     : first.name);
+
+        for (size_t i (1); i != pkgs.size (); ++i)
+        {
+          const package_location& pl (pkgs[i]);
+          const package_name& prj (pl.project ? *pl.project : pl.name);
+
+          if (prj != project)
+          {
+            if (dr.empty ())
+            {
+              dr << fail << "packages belong to different projects" <<
+                info << "package " << first.name
+                     << (!first.project ? " implicitly" : "")
+                     << " belongs to project " << project;
+            }
+
+            dr << info << "package " << pl.name
+                       << (!pl.project ? " implicitly" : "")
+                       << " belongs to project " << prj;
+          }
+        }
+      }
+
       if (!dr.empty ())
-        dr << info << "consider resolving this issue by releasing a revision";
+      {
+        dr << info << "consider resolving this issue by releasing a revision" <<
+              info << "if different projects are intentional, consider "
+                   << "publishing packages independently";
+      }
+
     }
 
     // Collect directories to distribute the packages in. In the forward mode

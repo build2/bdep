@@ -36,8 +36,12 @@ namespace bdep
      even if the current directory is a package directory. If, however, one or
      more packages are specified explicitly with \c{\b{--directory}|\b{-d}} or
      as <pkg> names, then \cb{publish} assumes you know what you are doing and
-     only publishes these packages. If no configuration is specified, then the
-     default configurations are used to prepare the package distributions. See
+     only publishes these packages. All the being simultaneously published
+     packages should have the same version and should belong to the same
+     project (as per the package manifest semantics).
+
+     If no configuration is specified, then the default configurations are
+     used to prepare the package distributions. See
      \l{bdep-projects-configs(1)} for details on specifying projects and
      configurations.
 
@@ -47,8 +51,8 @@ namespace bdep
      with the \cb{--repository} option, packages are published to
      \cb{cppget.org} by default.
 
-     Along with the package archive, the submission request specifies the
-     repository section to publish the package under, the control repository
+     Along with the package archives, the submission request specifies the
+     repository section to publish the packages under, the control repository
      URL to use for authorization, and the publisher's name and email address
      for the record. While the exact usage and interpretation of this
      information depends on the specific repository, the following semantics
@@ -57,7 +61,7 @@ namespace bdep
      The section specifies the desired repository section to publish the
      project under. If not explicitly specified with the \cb{--section}
      option, one of the \cb{alpha}, \cb{beta}, or \cb{stable} values are
-     automatically derived from the package version.
+     automatically derived from the version of the package(s) being published.
 
      The control repository URL is a publicly accessible, read-only URL to a
      version control repository (normally the same as the project's) that is
@@ -65,7 +69,7 @@ namespace bdep
      this package name (currently only \cb{git(1)} is supported).
 
      Prior to sending the submission request, the \cb{publish} command adds
-     the package archive checksum to the \cb{build2-control} branch of the
+     the package archive checksums to the \cb{build2-control} branch of the
      project's version control repository. Upon receiving the submission
      request, the archive repository either (1) associates the control
      repository with the package name if this is the first time this package

@@ -59,7 +59,8 @@ g = [cmdline] git >! 2>!
       $* -d $prj --no-progress 2>>~"%EOE%"
         synchronizing:
           upgrade $prj/1.0.0
-        %package submission is queued\(: \\.*$prj/1.0.0\)?%d
+        %package submission is queued.*%
+        %.*
         %reference: .{12}%
         EOE
     }
@@ -79,7 +80,8 @@ g = [cmdline] git >! 2>!
           upgrade $prj/1.0.0
         submitting $prj-1.0.0.tar.gz
         %.*
-        %package submission is queued\(: \\.*$prj/1.0.0\)?%d
+        %package submission is queued.*%
+        %.*
         %reference: .{12}%
         EOE
     }
@@ -160,7 +162,8 @@ g = [cmdline] git >! 2>!
           %.*
           continue? [y/n] submitting $prj-0.1.0.tar.gz
           %.*
-          %package submission is queued.+%
+          %package submission is queued.*%
+          %.*
           %reference: .{12}%
           EOE
       }
@@ -193,7 +196,8 @@ g = [cmdline] git >! 2>!
           %.*
           continue? [y/n] submitting $prj-0.1.0.tar.gz
           %.*
-          %package submission is queued.+%
+          %package submission is queued.*%
+          %.*
           %reference: .{12}%
           EOE
       }
@@ -218,7 +222,8 @@ g = [cmdline] git >! 2>!
       $build 'configure:' $prj/@$prj-cfg/,forward &$prj/build/bootstrap/*** 2>!
 
       $* -d $prj --no-progress --forward --section alpha 2>>~"%EOE%"
-        %package submission is queued\(: .*$prj/1.0.0\)?%
+        %package submission is queued.*%
+        %.*
         %reference: .{12}%
         EOE
 
@@ -240,7 +245,8 @@ g = [cmdline] git >! 2>!
           project: $prj
           section: alpha
         %.?
-        %continue\\?.+ package submission is queued.+%
+        %continue\\?.+ package submission is queued.*%
+        %.*
         %reference: .{12}%
         EOE
     }
@@ -265,10 +271,9 @@ g = [cmdline] git >! 2>!
       sed -i -e 's/^(version:) .*$/\1 1.0.0/' $prj/prj/manifest
       $init -d $prj -C @cfg &$prj-cfg/*** &$prj/**/bootstrap/***
 
-      $* -d $prj 2>>~%EOE%
-        %package submission is queued(: \.*libprj/1.0.0)?%d
-        %reference: .{12}%
-        %package submission is queued(: \.*prj/1.0.0)?%d
+      $* -d $prj 2>>~"%EOE%"
+        %package submission is queued.*%
+        %.*
         %reference: .{12}%
         EOE
     }
@@ -300,7 +305,8 @@ g = [cmdline] git >! 2>!
           project: $prj
           section: stable
         %.?
-        %continue\\?.+ package submission is queued.+%
+        %continue\\?.+ package submission is queued.*%
+        %.*
         %reference: .{12}%
         EOE
     }
@@ -320,10 +326,9 @@ g = [cmdline] git >! 2>!
       $init -C @cfg1                    -d $prj/libprj &$prj-cfg1/*** &$prj/libprj/**/bootstrap/***
       $init -C @cfg2 --config-type host -d $prj/prj    &$prj-cfg2/*** &$prj/prj/**/bootstrap/***
 
-      $* -d $prj 2>>~%EOE%
-        %package submission is queued(: \.*libprj/1.0.0)?%d
-        %reference: .{12}%
-        %package submission is queued(: \.*prj/1.0.0)?%d
+      $* -d $prj 2>>~"%EOE%"
+        %package submission is queued.*%
+        %.*
         %reference: .{12}%
         EOE
     }
@@ -343,10 +348,9 @@ g = [cmdline] git >! 2>!
       $init -C @cfg1                    --no-default --forward -d $prj/libprj &$prj-cfg1/*** &$prj/libprj/**/bootstrap/***
       $init -C @cfg2 --config-type host --no-default --forward -d $prj/prj    &$prj-cfg2/*** &$prj/prj/**/bootstrap/***
 
-      $* -d $prj --forward 2>>~%EOE%
-        %package submission is queued(: \.*libprj/1.0.0)?%d
-        %reference: .{12}%
-        %package submission is queued(: \.*prj/1.0.0)?%d
+      $* -d $prj --forward 2>>~"%EOE%"
+        %package submission is queued.*%
+        %.*
         %reference: .{12}%
         EOE
     }
@@ -365,9 +369,10 @@ g = [cmdline] git >! 2>!
 
       # Publish the single libprj package rather than the whole prj project.
       #
-      $* -d $prj/libprj 2>>~%EOE%
+      $* -d $prj/libprj 2>>~"%EOE%"
         warning: following project packages not being published: prj
-        %package submission is queued(: \.*prj/1.0.0)?%d
+        %package submission is queued.*%
+        %.*
         %reference: .{12}%
         EOE
     }
@@ -382,13 +387,12 @@ g = [cmdline] git >! 2>!
       $new --package -t exe prj    -d $prj
 
       sed -i -e 's/^(version:) .*$/\1 1.0.0/' $prj/prj/manifest
-      sed -i -e 's/^(version:) .*$/\1 1.0.1/' $prj/libprj/manifest
+      sed -i -e 's/^(version:) .*$/\1 1.0.0/' $prj/libprj/manifest
       $init -d $prj -C @cfg &$prj-cfg/*** &$prj/**/bootstrap/***
 
-      env -c $prj/libprj -- $* 2>>~%EOE%
-        %package submission is queued(: \.*libprj/1.0.1)?%d
-        %reference: .{12}%
-        %package submission is queued(: \.*prj/1.0.0)?%d
+      env -c $prj/libprj -- $* 2>>~"%EOE%"
+        %package submission is queued.*%
+        %.*
         %reference: .{12}%
         EOE
     }
@@ -415,19 +419,15 @@ g = [cmdline] git >! 2>!
           to:      $repository
         %  as:      .+@.+%
 
-          package: libprj
-          version: 1.0.0
           project: $prj
+          version: 1.0.0
           section: stable
 
+          package: libprj
           package: prj
-          version: 1.0.0
-          project: $prj
-          section: stable
         %warning: publishing using staged build2 toolchain%?
-        %continue\\?\\.+ package submission is queued\(: \\.*libprj/1.0.0\)?%d
-        %reference: .{12}%
-        %package submission is queued\(: \\.*prj/1.0.0\)?%d
+        %continue\\?.+ package submission is queued.*%
+        %.*
         %reference: .{12}%
         EOE
     }
@@ -468,7 +468,8 @@ g = [cmdline] git >! 2>!
       $g commit -a -m 'Version' --no-verify
 
       $* -d $prj 2>>~"%EOE%"
-        %package submission is queued\(: \\.*$prj/1.0.0\)?%d
+        %package submission is queued.*%
+        %.*
         %reference: .{12}%
         EOE
     }
@@ -516,7 +517,8 @@ g = [cmdline] git >! 2>!
         EOE
 
       $* -d $prj --force=snapshot 2>>~"%EOE%"
-        %package submission is queued\(: \\.*$prj/1.0.0-a.0.\\.+\)?%d
+        %package submission is queued.*%
+        %.*
         %reference: .{12}%
         EOE
     }
@@ -537,7 +539,8 @@ g = [cmdline] git >! 2>!
     $* -d $prj 2>>~"%EOE%"
       synchronizing:
         upgrade $prj/1.0.0
-      %package submission is queued\(: \\.*$prj/1.0.0\)?%d
+      %package submission is queued.*%
+      %.*
       %reference: .{12}%
       EOE
   }
@@ -548,7 +551,7 @@ g = [cmdline] git >! 2>!
     test.options += --no-progress
     test.arguments += --force=uncommitted
 
-    : duplicate-archive
+    : duplicate-submission
     :
     {
       prj = "p$xxh64sum($generate_uuid())"
@@ -557,7 +560,7 @@ g = [cmdline] git >! 2>!
       $init -d $prj -C @cfg &$prj-cfg/*** &$prj/**/bootstrap/***
       sed -i -e 's/^(version:) .*$/\1 1.0.0/' $prj/manifest
 
-      test.arguments += --simulate 'duplicate-archive'
+      test.arguments += --simulate 'duplicate-submission'
 
       $* -d $prj 2>>~"%EOE%" != 0
         synchronizing:
@@ -671,7 +674,8 @@ g = [cmdline] git >! 2>!
     $* -d $prj 2>>~"%EOE%"
       synchronizing:
         upgrade $prj/1.0.1
-      %package submission is queued\(: \\.*$prj/1.0.1\)?%d
+      %package submission is queued.*%
+      %.*
       %reference: .{12}%
       EOE
 
@@ -685,7 +689,8 @@ g = [cmdline] git >! 2>!
     $* -d $prj 2>>~"%EOE%"
       synchronizing:
         upgrade $prj/1.0.2
-      %package submission is queued\(: \\.*$prj/1.0.2\)?%d
+      %package submission is queued.*%
+      %.*
       %reference: .{12}%
       EOE
 
@@ -694,13 +699,13 @@ g = [cmdline] git >! 2>!
     #
     $g checkout build2-control
     $g log --name-only --pretty='format:%s' >>:~"%EOO%"
-      Add $prj/1.0.2 publish authorization
+      Add $prj 1.0.2 publish authorization
       %submit/.{16}%
 
-      Add $prj/1.0.1 publish authorization
+      Add $prj 1.0.1 publish authorization
       %submit/.{16}%
 
-      Add $prj/1.0.0 publish authorization
+      Add $prj 1.0.0 publish authorization
       %submit/.{16}%
 
       Start
@@ -773,7 +778,8 @@ g = [cmdline] git >! 2>!
     $g fetch
 
     $* -d $prj 2>>~"%EOE%"
-      %package submission is queued\(: \\.*$prj/1.0.1\)?%d
+      %package submission is queued.*%
+      %.*
       %reference: .{12}%
       EOE
 
@@ -791,7 +797,8 @@ g = [cmdline] git >! 2>!
       synchronizing:
         upgrade $prj/1.0.2
       %Branch '?build2-control'? set up to track remote branch '?build2-control'? from '?origin'?.%d?
-      %package submission is queued\(: \\.*$prj/1.0.2\)?%d
+      %package submission is queued.*%
+      %.*
       %reference: .{12}%
       EOE
 
@@ -827,7 +834,8 @@ g = [cmdline] git >! 2>!
     $g pull --ff-only
 
     $* -d $prj 2>>~"%EOE%"
-      %package submission is queued\(: \\.*$prj/1.0.3\)?%d
+      %package submission is queued.*%
+      %.*
       %reference: .{12}%
       EOE
 
@@ -836,18 +844,18 @@ g = [cmdline] git >! 2>!
     $g checkout build2-control
     $g log --name-only --pretty='format:%s' >>:~"%EOO%"
       %.*
-      Add $prj/1.0.3 publish authorization
+      Add $prj 1.0.3 publish authorization
       %submit/.{16}%
 
       Dummy2
-      Add $prj/1.0.2 publish authorization
+      Add $prj 1.0.2 publish authorization
       %submit/.{16}%
 
-      Add $prj/1.0.1 publish authorization
+      Add $prj 1.0.1 publish authorization
       %submit/.{16}%
 
       Dummy1
-      Add $prj/1.0.0 publish authorization
+      Add $prj 1.0.0 publish authorization
       %submit/.{16}%
 
       Start
